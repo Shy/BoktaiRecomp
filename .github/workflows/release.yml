@@ -69,7 +69,17 @@ jobs:
             https://flathub.org/repo/flathub.flatpakrepo
           # The runtime IS the toolchain the builder compiles the game with, so
           # this is a ~1.5 GB download rather than a small base image.
-          flatpak install -y --user flathub org.freedesktop.Sdk//23.08
+          #
+          # The VERSION is read out of the manifest template instead of pinned
+          # here. Hardcoding it meant this job installed 23.08 while the template
+          # had moved to 25.08, so flatpak-builder would have gone looking for a
+          # runtime that was never fetched.
+          VER="$(sed -n "s/^runtime-version: *'\([^']*\)'.*/\1/p" \
+                 gbarecomp/packaging/flatpak/manifest.builder.template.yml \
+                 | head -1)"
+          [ -n "$VER" ] || { echo "::error::no runtime-version in the manifest template"; exit 1; }
+          echo "manifest wants org.freedesktop.Sdk//$VER"
+          flatpak install -y --user flathub "org.freedesktop.Sdk//$VER"
       - name: Build the builder Flatpak
         run: tools/package_builder_flatpak.sh
       - uses: actions/upload-artifact@v4

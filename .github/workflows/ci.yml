@@ -87,6 +87,19 @@ jobs:
         shell: msys2 {0}
 
     steps:
+      # Windows runners default to core.autocrlf=true, which rewrites every
+      # checked-out text file to CRLF. The engine's symbol_import_golden test
+      # byte-compares (filecmp shallow=False) importer output against committed
+      # golden files -- and the importer writes LF explicitly -- so converted
+      # goldens fail the compare while the test's own line-based diff prints
+      # nothing, because splitlines() hides the difference. Check out verbatim.
+      # Must run BEFORE actions/checkout, since the action uses this git config.
+      - name: Do not translate line endings on checkout
+        shell: cmd
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
       # checkout must NOT use the msys2 shell (the action runs node, not a shell,
       # but its post-step cleanup is happier with the default).
       - uses: actions/checkout@v4
@@ -272,9 +285,19 @@ jobs:
           python3 -c "
           import yaml
           m = yaml.safe_load(open('flatpak-build/tech.recomp.BoktaiBuilder.yml'))
+          # The runtime must be the SDK, not the Platform: the whole point is
+          # that it carries the gcc/cmake/ninja the builder compiles the game
+          # with, on a Deck whose root is immutable. Its VERSION is deliberately
+          # NOT asserted against a literal here -- it lives in
+          # gbarecomp/packaging/flatpak/manifest.builder.template.yml, and
+          # duplicating it in CI is what broke this job when upstream moved the
+          # templates from 23.08 to 25.08. Assert the shape, and that runtime and
+          # sdk versions agree with each other.
           assert m['runtime'] == 'org.freedesktop.Sdk', m['runtime']
-          assert m['runtime-version'] == '23.08', m['runtime-version']
           assert m['sdk'] == 'org.freedesktop.Sdk', m['sdk']
+          assert m['runtime-version'] == m['sdk-version'], (
+              m['runtime-version'], m['sdk-version'])
+          print('runtime:', m['runtime'], m['runtime-version'])
           mod = next(x for x in m['modules'] if x['name'] == 'BoktaiBuilder')
           assert '-DGBAGAME_BUILDER_ONLY=ON' in mod['config-opts']
           commands = '\n'.join(mod['post-install'])
